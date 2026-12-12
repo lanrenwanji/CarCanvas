@@ -41,7 +41,7 @@ https://linkpass888.github.io/Sideload/source.json
 
 ## 既知の制限
 
-- **車載機の区別は hotd0g に依存します。** CarPlay のペアリング記録は `/var/mobile/Library/Preferences/com.apple.carplay.plist` にあり、どのアプリコンテナにも属していません。vendored の [hotd0g](https://github.com/lostfnm/hotd0g) で読み取ります。これはコンテナの制限を受けません。読み取りに失敗した場合（脆弱性が修正された、またはデバイスが拒否した）、車載機メニューは非表示になり、すべてのキャッシュがまとめて表示されます。壁紙の置き換え、トリミング、バックアップ、復元には影響しません。
+- **車載機の区別は hotd0g に依存します。** CarPlay のペアリング記録は `/var/mobile/Library/Preferences/com.apple.carplay.plist` にあり、どのアプリコンテナにも属していません。vendored の [hotd0g](https://github.com/lostfnm/hotd0g) で読み取ります。これはコンテナの制限を受けません。キャッシュへのアクセスも hotd0g を使用します。旧バックエンドの `worse_query` は iOS 27.3 beta 2 で修正されたため、27.3 RC では hotd0g の PhotosFileProvider 経路が壁紙コンテナを許可します（iOS 27 では FileProvider carrier が必要で、iCloud Drive が自動で提供します）。`worse_query` は hotd0g が使えない場合のフォールバックとしてのみ残ります。
 - **キャッシュされる壁紙は最大 6 枚です。** CarPlay は壁紙ピッカーで現在選択されている壁紙のみを保持するため、キャッシュディレクトリのファイルは最大 6 個です。
 
 ## バックアップとメンテナンス

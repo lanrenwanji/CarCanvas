@@ -1,13 +1,23 @@
 import Foundation
 import Darwin
 
-/// Narrow Objective-C bridge to the GPL-3.0 `worse_query` primitive.
+/// Container access for the wallpaper cache: hotd0g first, `worse_query`
+/// as fallback.
+///
+/// `worse_query` was patched in iOS 27.3 beta 2, so on 27.3 RC it cannot
+/// grant the CarPlayWallpaper container at all — the cache simply never
+/// appears. hotd0g reaches the same container through the PhotosFileProvider
+/// traversal and needs no App Group, so it is tried first on every version;
+/// `worse_query` remains for builds where hotd0g's FileProvider carrier is
+/// unavailable (for example iCloud Drive off on iOS 27.0–27.2).
 ///
 /// Final cache access requires a verified CarPlay container. Discovery may
-/// briefly grant a trusted Application UUID candidate, but exposes only its
-/// identifier and releases the handle before returning. All extension scopes
-/// are synchronous and serialized because worse_query swaps the App Group's
-/// Caches directory. No lock is held across an await.
+/// grant a trusted Application UUID candidate, but exposes only its
+/// identifier. A `worse_query` handle is released before returning; a hotd0g
+/// grant is process-wide and cannot be released, which is why only canonical
+/// whitelist paths are ever handed to it and identity is re-verified after.
+/// All scopes are synchronous and serialized because worse_query swaps the
+/// App Group's Caches directory. No lock is held across an await.
 final class WQAccess {
     static let shared = WQAccess()
     private init() { appGroupIdentifier = CCAppGroupIdentifier() }
@@ -89,12 +99,11 @@ final class WQAccess {
                 return result
             }
 
-            let group = try requireAppGroup()
             result.grantAttempted = true
-            let handle = try acquire(path: candidate, group: group, directory: true)
+            let grant = try acquireAccess(path: candidate, directory: true)
             Thread.current.threadDictionary[WQAccess.extensionScopeKey] = true
             defer {
-                worse_query_release(handle)
+                grant.release()
                 Thread.current.threadDictionary.removeObject(forKey: WQAccess.extensionScopeKey)
             }
             result.grantSucceeded = true
@@ -146,6 +155,39 @@ final class WQAccess {
             return
         }
         retainedHandle = handle
+    }
+
+    /// One acquired container grant. `worse_query` handles are released when
+    /// the scope ends; a hotd0g extension is consumed process-wide by the
+    /// shim and has no release, so releasing it is a no-op.
+    private enum AccessGrant {
+        case hotd0g
+        case worseQuery(Int64)
+
+        func release() {
+            if case .worseQuery(let handle) = self {
+                worse_query_release(handle)
+            }
+        }
+    }
+
+    /// Hotd0g first (the only route that works on iOS 27.3 RC, and the only
+    /// one that needs no App Group), `worse_query` as fallback. Either way a
+    /// reported grant is not success until the directory really opens.
+    private func acquireAccess(path: String, directory: Bool) throws -> AccessGrant {
+        guard !WQAccess.hasActiveExtensionOnCurrentThread else {
+            throw NSError(domain: "CarCanvas.WQAccess", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Nested CarPlay extension access."])
+        }
+        if Hotd0gAccess.grantContainer(at: path) {
+            if let code = tokenOpenError(path, directory: directory) {
+                CCLog.error("hotd0g grant issued but open failed (errno \(code)); falling back to worse_query")
+            } else {
+                return .hotd0g
+            }
+        }
+        let group = try requireAppGroup()
+        return .worseQuery(try acquire(path: path, group: group, directory: directory))
     }
 
     /// Tries both flag sets. A nonnegative handle is not success until open
@@ -218,13 +260,12 @@ final class WQAccess {
         return "\(kind), opens without a token"
     }
 
-    private func consume(containerPath: String) throws -> Int64 {
-        let group = try requireAppGroup()
+    private func consume(containerPath: String) throws -> AccessGrant {
         guard WQWhitelist.isAllowedContainer(containerPath,
                                              identifier: WQWhitelist.carPlayWallpaperBundleID) else {
             throw CCError.outsideWhitelist(containerPath)
         }
-        return try acquire(path: containerPath, group: group, directory: true)
+        return try acquireAccess(path: containerPath, directory: true)
     }
 
     /// Final access is available only after an exact CarPlay identity probe.
@@ -237,10 +278,10 @@ final class WQAccess {
               let expected = verifiedContainers[candidate] else {
             throw CCError.outsideWhitelist(containerPath)
         }
-        let handle = try consume(containerPath: candidate)
+        let grant = try consume(containerPath: candidate)
         Thread.current.threadDictionary[WQAccess.extensionScopeKey] = true
         defer {
-            worse_query_release(handle)
+            grant.release()
             Thread.current.threadDictionary.removeObject(forKey: WQAccess.extensionScopeKey)
         }
         guard try containerIdentity(at: candidate) == expected else {

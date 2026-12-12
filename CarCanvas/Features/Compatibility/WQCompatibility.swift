@@ -1,12 +1,13 @@
 import Foundation
 
-/// Compatibility policy for the worse_query backend.
+/// Compatibility policy for the container-access backends.
 ///
-/// The upstream PoC (forcequitOS/worse_query) states support for
-/// "iOS 26.0 - 26.7.2 / 27.2". Downstream projects report a slightly wider
-/// iOS 27 range in practice (WQFiles: tested on 27.0.1, 27.2.1 and a 27.3
-/// beta; Regitela: 27.0 - 27.2). Formal support, used by the status banner,
-/// remains limited to:
+/// Cache access is hotd0g first (iOS 15.0–27.3 RC per upstream), with
+/// `worse_query` as fallback. That ordering matters: `worse_query` was
+/// patched in iOS 27.3 beta 2 (build 24C5049d), so treating it as the cache
+/// backend — as 3.0.0 still did, despite the changelog — left 27.3 RC with
+/// no way to grant the CarPlayWallpaper container and an empty cache list.
+/// Formal support remains limited to:
 ///
 ///   * 17.0  – 27.3 RC  (contiguous)
 ///

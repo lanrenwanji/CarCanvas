@@ -41,7 +41,7 @@ https://linkpass888.github.io/Sideload/source.json
 
 ## 已知限制
 
-- **按车机区分依赖 hotd0g。** CarPlay 的配对记录位于 `/var/mobile/Library/Preferences/com.apple.carplay.plist`，不在任何应用容器内，需要通过 vendored 的 [hotd0g](https://github.com/lostfnm/hotd0g) 读取，它不受容器限制。如果读取失败（该漏洞被修补，或设备拒绝），车机菜单会隐藏，所有缓存一起列出；壁纸替换、裁切、备份与恢复都不受影响。
+- **按车机区分依赖 hotd0g。** CarPlay 的配对记录位于 `/var/mobile/Library/Preferences/com.apple.carplay.plist`，不在任何应用容器内，需要通过 vendored 的 [hotd0g](https://github.com/lostfnm/hotd0g) 读取，它不受容器限制。缓存访问同样走 hotd0g：旧的缓存后端 `worse_query` 已在 iOS 27.3 beta 2 被修补，因此在 27.3 RC 上靠 hotd0g 的 PhotosFileProvider 路径授权壁纸容器（iOS 27 上需要 FileProvider carrier，开启 iCloud 云盘即可自动提供）。`worse_query` 只作为 hotd0g 无法运行时的回退。
 - **最多 6 个缓存壁纸。** CarPlay 只保留当前在壁纸选择器中选中的壁纸，因此缓存目录最多有 6 个文件，而不是历史上用过的全部壁纸。
 
 ## 备份与维护

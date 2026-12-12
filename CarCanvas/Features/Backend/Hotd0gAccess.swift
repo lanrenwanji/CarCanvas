@@ -1,16 +1,19 @@
 import Foundation
 
-/// Reads CarPlay's pairing list through the vendored hotd0g primitive.
+/// hotd0g access: CarPlay's pairing list, and the wallpaper cache container.
 ///
-/// The file lives in `/private/var/mobile/Library/Preferences`, which the
-/// container-scoped `worse_query` extension cannot reach. hotd0g resolves a
-/// forged FileProvider item through `siriactionsd`, and for anything under
+/// The pairing file lives in `/private/var/mobile/Library/Preferences`, which
+/// the container-scoped `worse_query` extension cannot reach. hotd0g resolves
+/// a forged FileProvider item through `siriactionsd`, and for anything under
 /// `Library` it grants the *parent directory* by inode rather than trying to
 /// bookmark the file itself — a bookmark of that path is refused with EPERM.
 ///
-/// Only this one fixed preference file is ever read. Cache reads and writes
-/// stay on `worse_query`, so losing this primitive costs the vehicle list and
-/// never the editor.
+/// Cache access is the other half. `worse_query` was patched in iOS 27.3
+/// beta 2, so on 27.3 RC it can no longer grant the CarPlayWallpaper
+/// container and the cache list comes back empty. hotd0g reaches that
+/// container through the PhotosFileProvider traversal instead, so
+/// `WQAccess` tries this grant first and keeps `worse_query` only as a
+/// fallback for builds where the FileProvider carrier is unavailable.
 enum Hotd0gAccess {
     /// The single preference file, under the `/private` spelling hotd0g uses.
     static let carPlayPreferencesPath = "/private/var/mobile/Library/Preferences/com.apple.carplay.plist"
@@ -53,6 +56,29 @@ enum Hotd0gAccess {
     static func invalidate() {
         lock.lock(); defer { lock.unlock() }
         cachedResult = nil
+    }
+
+    /// Grants this process access to one already-whitelisted container
+    /// directory (`/var/mobile/Containers/Data/Application/<UUID>`, in either
+    /// spelling). The grant is process-wide and cannot be scoped or released
+    /// the way a `worse_query` handle can, so callers must pass only a
+    /// canonical whitelist path and re-verify the directory identity and
+    /// identifier afterwards, exactly as `WQAccess` does.
+    ///
+    /// Returns true only when the shim reports success; the caller still
+    /// verifies the directory really opens before trusting it.
+    static func grantContainer(at path: String) -> Bool {
+        _ = loggerInstalled
+        let privatePath = path.hasPrefix("/private/") ? path : "/private" + path
+        let result = hd_grant_path(privatePath)
+        guard bool(result, "ok") else {
+            let stage = string(result, "stage") ?? "?"
+            let detail = string(result, "detail") ?? "no detail"
+            CCLog.error("hotd0g could not grant \(privatePath) (stage \(stage)): \(detail)")
+            return false
+        }
+        CCLog.info("hotd0g granted \(privatePath)")
+        return true
     }
 
     private static func read() -> Result<Data, CCError> {

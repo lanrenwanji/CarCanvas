@@ -697,8 +697,16 @@ static BOOL FPCarrier(NSData **outBookmark, NSString **outBlob, NSString **outDo
     static NSData *carrier = nil;
     static NSString *blob = nil;
     static NSString *domain = nil;
+    static NSLock *lock = nil;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    dispatch_once(&once, ^{ lock = [NSLock new]; });
+
+    // Only a successful carrier is cached. Caching a failure (the old
+    // dispatch_once behaviour) made one transient miss — iCloud Drive not
+    // initialised yet, XPC not up — poison every later grant in the process,
+    // including an explicit user Retry.
+    [lock lock];
+    if (!carrier) {
         NSString *cloudDocs = @"/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs";
         NSString *error = nil;
         NSData *bookmark = BookmarkFor(cloudDocs, &error);
@@ -721,12 +729,15 @@ static BOOL FPCarrier(NSData **outBookmark, NSString **outBlob, NSString **outDo
         } else {
             L(@"carrier: no usable file-provider identifier (%@)", error ?: @"missing key 0x2070");
         }
-    });
-    if (!carrier) return NO;
-    if (outBookmark) *outBookmark = carrier;
-    if (outBlob) *outBlob = blob;
-    if (outDomain) *outDomain = domain;
-    return YES;
+    }
+    BOOL ready = carrier != nil;
+    if (ready) {
+        if (outBookmark) *outBookmark = carrier;
+        if (outBlob) *outBlob = blob;
+        if (outDomain) *outDomain = domain;
+    }
+    [lock unlock];
+    return ready;
 }
 
 static NSDictionary *ProbeProviderDomain(NSString *provider, NSString *domainOverride,
@@ -969,6 +980,53 @@ static NSDictionary *hd_bookmark_grant(NSString *path) {
               @"handle": @(handle) };
 }
 
+/// PhotosFileProvider route, ported from upstream hotd0g's `hd_photos_grant`:
+/// the provider's item namespace is relative to its own tree, and `../`
+/// components climb out of it into Containers / Media. This is the only
+/// hotd0g route that reaches another app's data container — a plain bookmark
+/// of that path cannot even be created (EPERM), and the LocalStorage fid
+/// route is used here only for the Library subtree.
+NSDictionary *hd_photos_grant(NSString *path) {
+    NSString *mediaRoot = @"/private/var/mobile/Media";
+    NSString *containersRoot = @"/private/var/mobile/Containers";
+    NSString *canonical = NormalizedPrivatePath([path stringByStandardizingPath]);
+
+    // Containers is reached by climbing one level less than Media.
+    NSString *item = nil;
+    if ([canonical isEqualToString:mediaRoot] ||
+        [canonical hasPrefix:[mediaRoot stringByAppendingString:@"/"]]) {
+        item = @"../../../../../Media";
+        if (canonical.length > mediaRoot.length) {
+            item = [item stringByAppendingString:
+                    [canonical substringFromIndex:mediaRoot.length]];
+        }
+    } else if ([canonical hasPrefix:[containersRoot stringByAppendingString:@"/"]]) {
+        item = [@"../../../../" stringByAppendingString:
+                [canonical substringFromIndex:containersRoot.length + 1]];
+    } else {
+        return @{ @"ok": @NO, @"stage": @"path",
+                  @"detail": @"path must be under /private/var/mobile/Media or /private/var/mobile/Containers" };
+    }
+
+    NSDictionary *grant = ProbeProviderDomain(
+        @"com.apple.mobileslideshow.PhotosFileProvider", @"", item, 8);
+    if (![grant[@"ok"] boolValue]) return grant;
+
+    // Never accept a grant for a different directory than the one asked for:
+    // the caller binds the result to a verified container identity, and a
+    // traversal that landed elsewhere must not silently widen that.
+    NSString *resolved = NormalizedPrivatePath(
+        [(grant[@"path"] ?: @"") stringByStandardizingPath]);
+    if (![resolved isEqualToString:canonical]) {
+        L(@"grant(photos): resolved %@, expected %@", resolved, canonical);
+        return @{ @"ok": @NO, @"stage": @"resolved-path",
+                  @"detail": [NSString stringWithFormat:
+                              @"PhotosFileProvider resolved %@ instead of %@",
+                              resolved.length ? resolved : @"?", canonical] };
+    }
+    return grant;
+}
+
 NSDictionary *hd_grant_path(NSString *path) {
     if (!path.length) {
         return @{ @"ok": @NO, @"stage": @"path", @"detail": @"empty path" };
@@ -986,6 +1044,11 @@ NSDictionary *hd_grant_path(NSString *path) {
     if ([canonical isEqualToString:@"/private/var/mobile/Library"] ||
         [canonical hasPrefix:@"/private/var/mobile/Library/"]) {
         return hd_fid_grant(canonical);
+    }
+    if ([canonical hasPrefix:@"/private/var/mobile/Containers/"] ||
+        [canonical isEqualToString:@"/private/var/mobile/Media"] ||
+        [canonical hasPrefix:@"/private/var/mobile/Media/"]) {
+        return hd_photos_grant(canonical);
     }
     return hd_bookmark_grant(canonical);
 }

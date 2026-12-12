@@ -2,6 +2,11 @@
 
 **English** · [简体中文](CHANGELOG.zh.md) · [日本語](CHANGELOG.ja.md)
 
+## 3.0.1 — build 9
+
+### Fixed
+- **Cache access on iOS 27.3 RC.** 3.0.0 claimed the hotd0g switch but cache reads/writes still went through `worse_query`, which Apple patched in 27.3 beta 2, so no wallpaper cache could be found. The CarPlayWallpaper container is now granted through hotd0g's PhotosFileProvider route (verified against the exact requested path), with `worse_query` kept only as a fallback where hotd0g's carrier is unavailable. A failed carrier build is also no longer cached for the whole process, so Retry can recover.
+
 ## 3.0.0 — build 8
 
 ### Added

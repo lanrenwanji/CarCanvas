@@ -51,12 +51,24 @@ NSDictionary<NSString *, id> *hd_connect(void);
 
 /// Grants the process sandbox access to `path` and everything beneath it.
 /// Paths under `/private/var/mobile/Library` use the LocalStorage
-/// `fid=<inode>` route; other paths use a plain bookmark.
+/// `fid=<inode>` route; paths under `/private/var/mobile/Containers` or
+/// `/private/var/mobile/Media` use the PhotosFileProvider traversal route
+/// (`hd_photos_grant`); other paths use a plain bookmark. A plain bookmark
+/// cannot be created for another app's container, so routing Containers
+/// through it always failed — that was the iOS 27.3 cache bug.
 ///
 /// Returns @{ @"ok": @YES/@NO, @"stage": NSString, @"detail": NSString,
 ///            @"path": NSString (on success) }.
 HD_SWIFT_NONISOLATED
 NSDictionary<NSString *, id> *hd_grant_path(NSString *path);
+
+/// Grants a path under `/private/var/mobile/Containers` or
+/// `/private/var/mobile/Media` through the PhotosFileProvider relative
+/// traversal, verifying the daemon resolved exactly the requested path.
+///
+/// Returns the same dictionary shape as `hd_grant_path`.
+HD_SWIFT_NONISOLATED
+NSDictionary<NSString *, id> *hd_photos_grant(NSString *path);
 
 /// Reads a whole file. Grants access to the parent directory first.
 ///

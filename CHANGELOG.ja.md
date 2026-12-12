@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md) · [简体中文](CHANGELOG.zh.md) · **日本語**
 
+## 3.0.1 — build 9
+
+### 修正
+- **iOS 27.3 RC でキャッシュを取得できない問題。** 3.0.0 は hotd0g への移行を掲げていましたが、キャッシュの読み書きは依然として `worse_query` 経由であり、それは 27.3 beta 2 で修正されたため壁紙キャッシュが見つかりませんでした。CarPlayWallpaper コンテナは hotd0g の PhotosFileProvider 経路で許可されるようになり（解決パスが要求と完全一致することを検証）、`worse_query` は hotd0g の carrier が使えない場合のフォールバックとしてのみ残ります。carrier の構築失敗もプロセス全体でキャッシュされなくなり、再試行で回復できます。
+
 ## 3.0.0 — build 8
 
 ### 追加

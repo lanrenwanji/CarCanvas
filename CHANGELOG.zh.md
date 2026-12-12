@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md) · **简体中文** · [日本語](CHANGELOG.ja.md)
 
+## 3.0.1 — build 9
+
+### 修复
+- **iOS 27.3 RC 无法获取缓存。** 3.0.0 虽宣称改用 hotd0g，但缓存读写仍走 `worse_query`，而它已在 27.3 beta 2 被 Apple 修补，因此找不到任何壁纸缓存。现在 CarPlayWallpaper 容器改由 hotd0g 的 PhotosFileProvider 路径授权（并校验解析路径与请求完全一致），`worse_query` 只作为 hotd0g carrier 不可用时的回退。carrier 构建失败也不再被整进程缓存，点重试即可恢复。
+
 ## 3.0.0 — build 8
 
 ### 新增
